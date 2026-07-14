@@ -1,0 +1,15 @@
+[project]
+name = "visual-analytics-airbnb"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=3.0.3",
+    "plotly>=6.9.0",
+    "pydeck>=0.9.3",
+    "scikit-learn>=1.9.0",
+    "scipy>=1.18.0",
+    "shap>=0.52.0",
+    "streamlit>=1.59.2",
+]
