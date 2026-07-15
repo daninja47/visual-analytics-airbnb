@@ -23,18 +23,28 @@ hierarchical/tree-network plots for training, confusion matrix / ROC / cumulativ
 response / profit curves for evaluation, SHAP + dependence plots for interpretation,
 and a live hyperparameter-tuning log for the final stage.
 
+## App
+
+Built with **Shiny for Python** (`shiny` + `shinywidgets`) + Plotly. Six tabs:
+Data Overview, Exploration of Correlation, Training & Evaluation (live
+hyperparameter retrain), Decision Threshold Control (live draggable probability
+threshold + linked PCA view + FP/FN/TP/TN KPI panel), Interpretation (SHAP), and
+Risk Map & Drill-down.
+
 ## Structure
 
 - `src/download_data.py` — fetch raw data
 - `src/features.py` — cleaning + feature engineering
-- `src/model.py` — training, evaluation, SHAP
-- `notebooks/` — EDA
-- `app.py` — Streamlit app (entry point)
+- `src/eda.py` — exploratory analysis, saves static figures to `reports/figures/`
+- `src/model.py` — training, evaluation, SHAP, hyperparameter sweep
+- `src/viz_style.py` — shared chart palette/style
+- `app.py` — Shiny app (entry point)
+- `reports/REPORT.md` / `reports/REPORT_HE.md` — full report, English + Hebrew
 
 ## Running
 
 ```
 uv sync
 uv run src/download_data.py
-uv run streamlit run app.py
+uv run shiny run app.py
 ```
