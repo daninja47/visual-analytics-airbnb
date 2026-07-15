@@ -23,7 +23,7 @@ from shinywidgets import output_widget, render_widget
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from features import APP_COLUMNS, build_feature_frame, load_raw_with_target  # noqa: E402
-from model import fit_tree, split  # noqa: E402
+from tree_model import fit_tree, split  # noqa: E402
 from viz_style import CATEGORICAL, INK, SEQUENTIAL_BLUE, apply_matplotlib_style  # noqa: E402
 
 # listings_app.csv is a column-trimmed copy of the full release (see

@@ -14,15 +14,14 @@ from sklearn.metrics import (
     ConfusionMatrixDisplay, RocCurveDisplay, accuracy_score, confusion_matrix,
     f1_score, precision_score, recall_score, roc_auc_score, roc_curve,
 )
-from sklearn.model_selection import train_test_split
-from sklearn.tree import DecisionTreeClassifier, plot_tree
+from sklearn.tree import plot_tree
 
 from features import build_feature_frame, load_raw_with_target
+from tree_model import RANDOM_STATE, fit_tree, split
 from viz_style import CATEGORICAL, INK, SEQUENTIAL_BLUE, apply_matplotlib_style
 
 RAW = Path(__file__).resolve().parent.parent / "data" / "raw" / "listings.csv"
 FIG_DIR = Path(__file__).resolve().parent.parent / "reports" / "figures"
-RANDOM_STATE = 42
 
 apply_matplotlib_style()
 
@@ -32,21 +31,6 @@ def get_data():
     X, df_full, num_feats, cat_feats = build_feature_frame(df)
     y = df_full["is_commercial_host"]
     return X, y
-
-
-def split(X, y):
-    return train_test_split(X, y, test_size=0.25, stratify=y, random_state=RANDOM_STATE)
-
-
-def fit_tree(X_train, y_train, max_depth=5, min_samples_leaf=20):
-    clf = DecisionTreeClassifier(
-        max_depth=max_depth,
-        min_samples_leaf=min_samples_leaf,
-        class_weight="balanced",  # imbalance handled via reweighting, not resampling --
-        random_state=RANDOM_STATE,  # keeps the tree fully interpretable (no synthetic rows)
-    )
-    clf.fit(X_train, y_train)
-    return clf
 
 
 # ---------- Training stage: Tree Network + Confusion Matrix Evolution ----------
