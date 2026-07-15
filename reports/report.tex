@@ -1,0 +1,495 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+\definecolor{accent}{HTML}{2A78D6}
+
+\titleformat{\section}{\large\bfseries\color{accent}}{\thesection}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.8em}
+\titlespacing*{\subsection}{0pt}{1.1em}{0.5em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Flagging Commercial Airbnb Hosts in Amsterdam}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parskip}{0.6em}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+
+% ---------------- Title page ----------------
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+{\small\scshape\color{gray} Data Visualization -- Final Project}\\[2.5cm]
+{\Huge\bfseries Flagging Commercial\\[0.3em] Airbnb Hosts in Amsterdam\par}
+\vspace{0.8cm}
+{\Large An Interactive Visual-Analytics System for\\ Short-Term-Rental Enforcement\par}
+\vspace{1cm}
+{\normalsize\itshape Classification Trees $\times$ Decision-Threshold Control\par}
+\vfill
+{\Large Danielle Blinkin\par}
+\vspace{0.5cm}
+{\large\today\par}
+\vfill
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+\sloppy
+
+% ================================================================
+\section{Problem Definition}
+% ================================================================
+
+\subsection{The challenge}
+
+Amsterdam licenses short-term-rental (STR) operators to limit tourism's pressure
+on housing. Enforcement capacity is far smaller than the number of active
+listings -- 10{,}369 in the current Inside Airbnb snapshot -- so inspectors
+cannot review every listing. The population regulators actually care about is
+\emph{commercial operators}: hosts running listings as a business, not
+individuals occasionally renting a spare room.
+
+\subsection{The proxy label}
+
+No column states ``commercial and unlicensed'' directly. Inside Airbnb exposes
+\code{host\_listings\_count}: how many listings a host runs citywide.
+\code{host\_listings\_count > 1} is the standard proxy for a professional host
+in STR-policy research -- imperfect, but the best signal available without
+registry access. Cross-referencing predicted risk against \code{license\_status}
+surfaces the actionable list: high-risk listings with no license on file.
+
+\subsection{Goal}
+
+An interactive system that lets a regulator explore the data, train an
+interpretable classifier, and control the trade-off between catching
+commercial hosts and over-flagging legitimate ones -- live, not as a one-off
+report.
+
+\subsection{Target audience}
+
+City STR licensing and enforcement teams deciding which listings get a
+compliance check this quarter, against a fixed inspection budget.
+
+\subsection{Decision-support goals}
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Prioritized triage.} Rank listings by predicted risk so
+    limited staff-hours go to the highest-value candidates first.
+    \item \textbf{Explainability.} A flagged listing must be traceable to
+    specific, human-readable reasons -- a bare score is not defensible.
+    \item \textbf{Live trade-off control.} Move between high-recall (catch
+    nearly every commercial host, review many legitimate hosts for nothing)
+    and high-precision (near-certain cases only) without retraining.
+\end{enumerate}
+
+\subsection{How the app supports the decision}
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Explore the Data} -- an open-ended correlation and
+    distribution explorer for testing hypotheses about what separates
+    commercial from individual hosts.
+    \item \textbf{Train the Tree} -- live hyperparameter tuning with an
+    always-visible tree diagram, confusion matrix, and feature importance, so
+    the model stays a transparent object the user builds, not a black box.
+    \item \textbf{Set the Inspection Threshold} -- a draggable probability
+    cutoff with a linked view and live KPI panel, turning an abstract
+    precision/recall trade-off into something felt in real time.
+\end{enumerate}
+
+\clearpage
+
+% ================================================================
+\section{Dataset Description}
+% ================================================================
+
+\textbf{Source.} \href{https://insideairbnb.com/get-the-data/}{Inside Airbnb},
+Amsterdam release, 2026-06-15, CC0 license.
+
+\textbf{Structure.} 10{,}369 listings $\times$ 90 raw columns, spanning host
+attributes, listing attributes (price, room type, amenities), booking behavior,
+geography, and regulatory status (\code{license}). After feature engineering,
+the model-ready matrix has 55 columns.
+
+\textbf{Target.} \code{is\_commercial\_host} = \code{host\_listings\_count > 1}:
+78.5\% single-listing hosts vs.\ 21.5\% multi-listing hosts.
+
+
+% ================================================================
+\section{Exploratory Data Analysis}
+% ================================================================
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\linewidth]{figures/target_balance.png}
+    \caption{Class balance: 21.5\% of listings belong to multi-listing hosts.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.65\linewidth]{figures/price_distribution.png}
+    \caption{Price is heavily right-skewed (up to EUR 11{,}412/night); all
+    price views clip at the 99th percentile for readability.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/geo_scatter.png}
+    \caption{Multi-listing hosts cluster densely in the city center, consistent
+    with commercial operators favoring high-tourist-traffic areas.}
+\end{figure}
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/neighbourhood_dendrogram.png}
+    \caption{Hierarchical clustering of neighbourhoods on price, availability,
+    review score, and commercial-host share. Centrum-Oost and Centrum-West
+    group tightly and separately from outer residential neighbourhoods --
+    neighbourhood carries real, non-redundant structure.}
+\end{figure}
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/correlation_matrix.png}
+    \caption{The target correlates only weakly, linearly, with any single
+    numeric feature -- the real signal is in categorical/threshold
+    interactions, which is exactly what a classification tree captures.}
+\end{figure}
+
+
+\subsection*{Conclusions}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Data quality:} every gap beyond two fully-empty columns is
+    recoverable via targeted imputation, not row deletion.
+    \item \textbf{Imbalance} (21.5\%) is real but moderate -- resolved via
+    class weighting, keeping Precision/Recall/F1 as the metrics of record.
+    \item \textbf{Feature separability} favors categorical/threshold effects
+    over linear correlation -- direct empirical support for a tree over a
+    linear model.
+    \item \textbf{Geography and license status} carry independent signal and
+    earned their place as first-class features.
+    \item \textbf{Scale:} one raw column carried an extreme placeholder value
+    (below) -- a reminder to check ranges, not just shapes, before any
+    distance-based computation touches the data.
+\end{itemize}
+
+\clearpage
+
+% ================================================================
+\section{Data Processing}
+% ================================================================
+
+All engineering lives in \code{src/features.py}.
+
+\begin{center}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.3\linewidth} >{\raggedright\arraybackslash}p{0.62\linewidth}}
+\toprule
+\textbf{Step} & \textbf{Why} \\
+\midrule
+Parse \code{price} to numeric & Stored as a currency string. \\
+Impute price by neighbourhood $\times$ room type, with a missingness flag &
+38.5\% missing; group-level median preserves local structure; the flag lets
+the tree learn if missingness itself matters. \\
+Parse \code{bathrooms} from \code{bathrooms\_text} & Recovers $\sim$48\% of
+otherwise-missing rows. \\
+Count \code{amenities} from its list-string & Simple, interpretable proxy for
+listing quality. \\
+\code{license\_status} $\in$ \{licensed, exempt, missing\} & Collapses a
+near-unique ID field into an interpretable category. \\
+\textbf{Clip \code{maximum\_nights} at 1125} & A handful of listings carried a
+\code{2{,}147{,}483{,}647} sentinel (``no limit''), which dwarfed every other
+feature's scale even after standardization and collapsed every
+distance-based view into one outlier. Clipped at Airbnb's own real-world cap. \\
+\textbf{Drop \code{instant\_bookable}} & Entirely unpopulated in this
+release; left in, it silently becomes a constant column. \\
+\textbf{Drop \code{calculated\_host\_\allowbreak listings\_count*}, \code{host\_total\_\allowbreak listings\_count}}
+& \textbf{Leakage guard} -- these are restatements of the same field the
+target is built from; leaving them in lets the tree ``predict'' by
+near-tautology instead of learning real listing characteristics. \\
+One-hot encode categoricals & Required for tree splits in scikit-learn. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Standardization before PCA.} The threshold view's 2D projection needs
+every feature on a comparable scale, or one wide-range column would dominate
+both components. \code{StandardScaler} is fit once on the training set.
+
+\textbf{PCA computed once.} The 2D projection never depends on hyperparameters
+or threshold (those only change point \emph{color}), so it is computed a
+single time at process start -- a deliberate performance choice.
+
+\textbf{Class imbalance:} \code{class\_weight="balanced"} at training time,
+not resampling -- every training row stays a real listing, which matters for
+a model that must remain interpretable down to individual leaves.
+
+Final matrix: 55 columns, 0 missing values, 10{,}369 rows, 75/25 stratified
+train/test split (\code{random\_state=42}).
+
+\clearpage
+
+% ================================================================
+\section{Visualizations}
+% ================================================================
+
+\subsection{Design}
+
+Built on \textbf{Shiny for Python} (\code{shiny} + \code{shinywidgets}) with
+\textbf{Plotly}, following the course's visual-analytics taxonomy for
+``Classic Supervised -- Classification Trees,'' which prescribes a chart type
+per ML-pipeline stage. Deliberately scoped to \textbf{three} interactive
+views, each anchored by one clear visualization, rather than spreading
+across many tabs:
+
+\begin{center}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.2\linewidth} >{\raggedright\arraybackslash}p{0.28\linewidth} >{\raggedright\arraybackslash}p{0.4\linewidth}}
+\toprule
+\textbf{Taxonomy stage} & \textbf{Prescribed chart} & \textbf{Where} \\
+\midrule
+Data Prep / Exploration & Hierarchical plot & Neighbourhood dendrogram (EDA) \\
+Training & Tree network & Tab 2: live tree, retrained on every slider move \\
+Evaluating & Confusion matrix & Tab 2, recomputed live \\
+Interpretation & Predictor importance & Tab 2: classical Gini importance \\
+Hyperparameter tuning & Params + KPIs per round & Tab 2: session tuning log \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A fuller offline sweep (ROC/cumulative-response/profit curves, SHAP,
+a full depth $\times$ leaf-size AUC heatmap) lives in \code{src/model.py} and
+\code{reports/figures/} for deeper reading, but is not exposed live in the
+simplified app.
+
+\subsection{Tab 1 -- Explore the Data}
+Two dropdowns drive a scatter colored by host type; a third drives a
+class-conditional density comparison for one feature. Open-ended hypothesis
+testing before touching any model control.
+
+\subsection{Tab 2 -- Train the Tree}
+Sidebar sliders (\code{max\_depth}, \code{min\_samples\_leaf}) retrain the
+tree instantly; the tree diagram, confusion matrix, and feature-importance
+chart all update together. Every distinct combination tried is logged with
+its resulting metrics.
+
+\subsection{Tab 3 -- Set the Inspection Threshold}
+The centerpiece. A density plot of predicted probability by true class, with
+a \textbf{draggable threshold line}; a linked 2D PCA scatter recoloring in
+real time (candidate for review vs.\ filtered out); and a live KPI panel
+(Precision, Recall, F1, FP/FN/TP/TN, total flagged).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\linewidth]{figures/tree_network.png}
+    \caption{The tree diagram at the default operating point (\code{max\_depth=6}, \code{min\_samples\_leaf=20}), shown in full up to depth 3.}
+\end{figure}
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/confusion_matrix_evolution.png}
+    \caption{Confusion matrix across increasing tree depth: accuracy improves
+    then overfits past depth $\sim$6 (false-positive rate rises from 0.14 to
+    0.22 with negligible recall gain at unlimited depth).}
+\end{figure}
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.65\linewidth]{figures/feature_importance.png}
+    \caption{Classical Gini feature importance at the default operating point.}
+\end{figure}
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/hyperparameter_sweep.png}
+    \caption{Offline hyperparameter sweep: AUC plateaus past depth $\sim$4--6
+    regardless of leaf size.}
+\end{figure}
+
+
+\subsection{User flow}
+
+The user first \textbf{learns} (Tab 1), building intuition before touching a
+model control; then \textbf{decides} (Tabs 2--3): hyperparameters pick which
+model to trust, the threshold picks the operating point on its ROC curve. At
+the default model, moving the threshold from 0.50 to 0.71 shifts Precision
+from 56.9\% to 64.4\% and Recall from 70.2\% to 62.3\%, with candidates
+flagged dropping from 26.5\% to 20.8\% of all listings -- the exact trade-off
+a regulator negotiates.
+
+\subsection{Design decisions justified}
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Interactive threshold, not a fixed 0.5 cutoff:}
+    ``commercial host'' is a policy choice about tolerated false-positive
+    cost, not a fact at one universal cutoff.
+    \item \textbf{Configurable hyperparameters} let the user see the
+    bias/variance trade-off directly, rather than trusting one pre-tuned model.
+    \item \textbf{Explainability via tree structure, PCA for visualization
+    only:} the model itself is never obscured; PCA exists solely to give the
+    threshold view a 2D home, with no role in scoring.
+    \item \textbf{Responsive engineering:} the PCA projection is computed
+    once at start-up; the tree refits only once per distinct hyperparameter
+    combination, so dragging the threshold recolors $\sim$2{,}600 points
+    instantly without ever retraining.
+\end{enumerate}
+
+\clearpage
+
+% ================================================================
+\section{AI Usage Documentation}
+% ================================================================
+
+\subsection{Tools used}
+\textbf{Claude} (Anthropic's Claude Code) as a single continuous AI
+pair-programmer across the full pipeline, with web search used specifically
+to verify the dataset's current availability before committing to it.
+
+\subsection{AI capabilities used}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Code generation:} the feature pipeline, model code, and the
+    full Shiny dashboard, built from an interactively-developed specification.
+    \item \textbf{Debugging:} concrete defects caught by actually running the
+    code and inspecting output -- a clipped SHAP plot, an outlier-dominated
+    price histogram, and a collapsed PCA view traced to the
+    \code{maximum\_nights} sentinel value.
+    \item \textbf{Research:} verifying dataset freshness/licensing, and
+    translating the course's taxonomy image into a concrete implementation plan.
+    \item \textbf{UI design:} iterating the dashboard's layout, including
+    simplifying six tabs to three focused views on request.
+\end{itemize}
+
+\subsection{Validation and correction}
+\textbf{Technical:} every script was executed, not just read; every chart was
+opened and visually inspected; the app was driven headlessly with Playwright
+across every tab and interaction, checking for console errors and correct
+directional behavior (precision rising, recall falling as the threshold
+increased).
+
+\textbf{Domain:} the target variable's meaning and the dataset/city choice
+were grounded in how Inside Airbnb data is actually used in STR-policy
+analysis, not invented for convenience.
+
+\clearpage
+
+% ================================================================
+\section{Reflection}
+% ================================================================
+
+\subsection{Strengths and limitations}
+
+\textbf{Strengths.} Fully interpretable end to end -- every prediction traces
+through an actual tree path, and the live threshold control turns an
+abstract trade-off into something felt by dragging a slider. Test AUC is
+0.837 at the default operating point, near the achievable plateau for this
+feature set.
+
+\textbf{Limitations.} The target is a proxy, not ground truth. The data is
+single-city, single-snapshot -- generalization is unverified. The model
+space is deliberately narrow (one model family, two hyperparameters), a
+conscious scope choice matching the assignment, not an oversight.
+
+\subsection{AI's contribution vs.\ human decision-making}
+
+AI was a genuine force multiplier for implementation -- research, code,
+debugging, and a fast iteration loop once each defect was actually observed.
+Human decisions stayed fixed throughout: the course's taxonomy as the actual
+design specification, the model family and target definition, the
+city/dataset choice, and the review or rejection of every intermediate
+artifact before the next stage began, including the decision to cut the
+app's scope from six tabs to three. The AI never had latitude to redefine
+the problem; it solved the problem exactly as scoped, faster.
+
+\subsection{Lessons learned and future directions}
+
+EDA on a new dataset must check \emph{ranges} and known placeholder-sentinel
+conventions, not only distribution shapes -- an unremarkable-looking value can
+silently dominate any distance-based computation. Looking forward: a second
+model family (e.g.\ logistic regression) alongside the tree, on the same
+live-threshold view, would let a user compare model choices, not just
+hyperparameters; pulling Inside Airbnb's \code{calendar.csv} would add a
+genuine seasonal-occupancy view; and real inspection-cost figures should
+replace the offline profit-curve's illustrative assumptions if this moved
+beyond a course project.
+
+\clearpage
+
+% ================================================================
+\section*{Appendix: AI Prompt Log}
+\addcontentsline{toc}{section}{Appendix: AI Prompt Log}
+% ================================================================
+
+Built through one continuous conversation with Claude, not separate handoffs
+between tools. Turning-point prompts, in order:
+
+\textbf{A -- initial framing:} \textit{“let's attend my visualization
+project... do a research for the dataset for us to work on and suggest a
+plan.”} Read the assignment rubric, asked clarifying questions, ran a
+web-search-backed dataset research pass, proposed Inside Airbnb.
+
+\textbf{B -- reframing toward an ML pipeline:} \textit{“the subject should
+relate to the 7 steps of machine learning.”} Recognized the shift toward a
+pipeline-centric app; asked which framework applied rather than assuming one.
+
+\textbf{C -- the actual design specification:} \textit{“can you read this
+slide of taxonomy?”} [course image] \textit{... “Let's go with Classification
+Trees on the Airbnb dataset.”} Transcribed the taxonomy exactly and adopted
+it as the literal chart-selection spec -- this fixed the entire visualization
+plan.
+
+\textbf{D -- build and course-correction:} \textit{“sounds good... let's pick
+amsterdam”} \ldots later, after a reference example report was shared:
+\textit{“the app should be done by shiny... here is an example of a
+report.”} Verified the dataset before committing, built the pipeline
+incrementally, then replatformed Streamlit $\to$ Shiny, added the
+correlation-explorer and threshold-control views, and found/fixed the
+\code{maximum\_nights} bug that the example's EDA discipline surfaced.
+
+\textbf{E -- simplification:} \textit{“the app is way too complicated... 3
+different interactive visualizations... the report [should be] in LaTeX...
+suggest a way to send the app to my friends.”} Cut six tabs to three, gave
+each a single clear purpose and a more informative headline, rewrote this
+report in LaTeX with tightened prose, and evaluated distribution options for
+sharing a runnable copy of the app.
+
+\clearpage
+
+% ================================================================
+\section*{Deliverables}
+\addcontentsline{toc}{section}{Deliverables}
+% ================================================================
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Report:} this document (\code{reports/report.tex} /
+    \code{report.pdf}).
+    \item \textbf{Source code:} \code{src/download\_data.py},
+    \code{src/features.py}, \code{src/eda.py}, \code{src/model.py},
+    \code{src/viz\_style.py}, \code{app.py}.
+    \item \textbf{AI prompt log:} the Appendix above.
+    \item \textbf{Working demo:} \code{uv run shiny run app.py} (see
+    \code{README.md} for setup and sharing instructions).
+\end{itemize}
+
+\end{document}
