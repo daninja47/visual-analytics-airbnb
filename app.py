@@ -1,9 +1,8 @@
 """Shiny for Python app: flagging likely commercial Airbnb hosts in Amsterdam.
 
-Walks a city STR regulator through the ML pipeline live: explore correlations,
-pick hyperparameters and watch the tree retrain, drag a decision threshold to
-manage the precision/recall trade-off, inspect interpretation plots, then
-drill into a risk-ranked, filterable map of actual listings.
+Three interactive views: explore which features separate commercial from
+individual hosts, train a classification tree live and watch it learn, then
+drag a decision threshold to manage the precision/recall trade-off.
 """
 
 import sys
@@ -13,15 +12,10 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.figure_factory as ff
-import plotly.graph_objects as go
-import shap
 import matplotlib.pyplot as plt
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import (
-    accuracy_score, confusion_matrix, f1_score, precision_score,
-    recall_score, roc_auc_score, roc_curve,
-)
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.tree import plot_tree
 
 from shiny import App, reactive, render, ui
@@ -56,121 +50,77 @@ TEST_PCA = _pca.transform(_scaler.transform(X_TEST))  # computed ONCE -- never d
 # ---------------- UI ----------------
 app_ui = ui.page_sidebar(
     ui.sidebar(
-        ui.h4("Model hyperparameters"),
-        ui.p("Live retrain -- every chart below updates immediately.", class_="text-muted small"),
+        ui.h4("Tree settings"),
+        ui.p("Live retrain -- the tree, its accuracy, and the threshold view all update immediately.",
+             class_="text-muted small"),
         ui.input_slider("max_depth", "max_depth (0 = unlimited)", 0, 15, 6),
         ui.input_slider("min_samples_leaf", "min_samples_leaf", 5, 100, 20, step=5),
         ui.hr(),
         ui.output_ui("sidebar_metrics"),
         width=300,
     ),
-    ui.h2("Flagging likely commercial Airbnb hosts in Amsterdam"),
+    ui.h2("Which Amsterdam Airbnb hosts are likely running a business?"),
     ui.markdown(
-        "**Target users:** city short-term-rental regulators / inspection teams. "
-        "**Decision supported:** which listings to prioritize for licensing review, out of far "
-        "more listings than inspectors can cover. **Target variable:** `host_listings_count > 1` "
-        "(multi-listing / likely-professional host) -- a standard Inside Airbnb proxy for "
-        "commercial operators, the main enforcement concern in STR policy."
+        "City STR regulators can't inspect every listing. This tool ranks listings by "
+        "the odds they belong to a **multi-listing host** (`host_listings_count > 1`) -- "
+        "a standard proxy for a commercial operator -- so inspection time goes to the "
+        "highest-value candidates first."
     ),
     ui.navset_tab(
         ui.nav_panel(
-            "Data Overview",
-            ui.h4("Data Understanding"),
+            "1. Explore the Data",
+            ui.h4("What separates commercial hosts from individual hosts?"),
             ui.layout_columns(
                 ui.value_box("Listings", f"{len(DF_FULL):,}"),
                 ui.value_box("Multi-listing hosts", f"{Y.mean():.1%}"),
                 ui.value_box("Neighbourhoods", DF_FULL["neighbourhood_cleansed"].nunique()),
             ),
-            ui.layout_columns(
-                output_widget("price_hist"),
-                output_widget("target_balance_bar"),
-            ),
-            ui.markdown(
-                "*Cleaning notes: price/bathrooms parsed from text fields with neighbourhood-level "
-                "median imputation; amenities parsed from list-strings into a count; "
-                "`calculated_host_listings_count*` / `host_total_listings_count` dropped as target "
-                "restatements to avoid leakage.*"
-            ),
-        ),
-        ui.nav_panel(
-            "Exploration of Correlation",
-            ui.h4("Exploring correlations and feature separability"),
-            ui.markdown("Exploring the relationship between two features and the target class."),
+            ui.markdown("**Pick two features to compare.** Points are colored by host type."),
             ui.layout_columns(
                 ui.input_selectize("x_feature", "X-axis feature", NUMERIC_FEATURES, selected="reviews_per_month"),
                 ui.input_selectize("y_feature", "Y-axis feature", NUMERIC_FEATURES, selected="maximum_nights"),
             ),
             output_widget("correlation_scatter"),
             ui.hr(),
-            ui.markdown("Comparing the distribution of a single feature for single- vs multi-listing hosts."),
+            ui.markdown("**Pick one feature** to compare its distribution across host types."),
             ui.input_selectize("kde_feature", "Feature", NUMERIC_FEATURES, selected="availability_365"),
             output_widget("kde_plot"),
         ),
         ui.nav_panel(
-            "Training & Evaluation",
-            ui.h4("Training: Tree Network"),
+            "2. Train the Tree",
+            ui.h4("Tune the tree in the sidebar and watch it learn"),
+            ui.markdown(
+                "`max_depth` and `min_samples_leaf` control how complex the tree is allowed to "
+                "get. Too shallow underfits; too deep memorizes the training data instead of "
+                "generalizing -- watch the confusion matrix below to see the difference."
+            ),
             ui.output_plot("tree_network", height="450px"),
-            ui.h4("Evaluating"),
             ui.layout_columns(
                 output_widget("confusion_matrix_plot"),
-                output_widget("roc_plot"),
-                output_widget("cumulative_response_plot"),
+                output_widget("feature_importance_plot"),
             ),
-            ui.h4("Hyperparameter tuning log (this session)"),
+            ui.h4("Every combination you try is logged here"),
             ui.output_data_frame("tuning_log_table"),
-            output_widget("tuning_log_plot"),
-            ui.markdown("*Adjust the sidebar sliders to add more rounds to this log.*"),
         ),
         ui.nav_panel(
-            "Decision Threshold Control",
-            ui.h4("Managing the precision/recall trade-off live"),
+            "3. Set the Inspection Threshold",
+            ui.h4("How aggressive should enforcement be?"),
             ui.markdown(
-                "The tree outputs a probability per listing. The **threshold** below is the "
-                "operational decision: listings scored at or above it become inspection candidates. "
-                "Moving it trades off how many commercial hosts are caught against how many "
-                "single-listing hosts get reviewed for nothing."
+                "The tree scores every listing with a probability. The **threshold** below is "
+                "the operational decision: listings at or above it become inspection candidates. "
+                "Drag it to trade off catching more commercial hosts against reviewing more "
+                "single-listing hosts for nothing."
             ),
             ui.input_slider("threshold", "Decision threshold", 0.0, 1.0, 0.5, step=0.01),
             ui.layout_columns(
                 output_widget("threshold_density_plot"),
                 ui.div(
-                    ui.h5("Threshold Confusion Matrix"),
+                    ui.h5("Result at this threshold"),
                     ui.output_ui("threshold_kpis"),
                 ),
                 col_widths=[7, 5],
             ),
             output_widget("threshold_pca_plot"),
-        ),
-        ui.nav_panel(
-            "Interpretation",
-            ui.h4("Predictor importance (classical)"),
-            output_widget("feature_importance_plot"),
-            ui.h4("SHAP summary"),
-            ui.output_plot("shap_summary_plot", height="500px"),
-            ui.h4("SHAP dependence"),
-            ui.input_selectize("shap_feature", "Feature", NUMERIC_FEATURES, selected="price_clean"),
-            ui.output_plot("shap_dependence_plot", height="400px"),
-        ),
-        ui.nav_panel(
-            "Risk Map & Drill-down",
-            ui.h4("Filters"),
-            ui.layout_columns(
-                ui.input_selectize(
-                    "neighbourhood_filter", "Neighbourhood",
-                    sorted(DF_FULL["neighbourhood_cleansed"].unique().tolist()), multiple=True,
-                ),
-                ui.input_selectize(
-                    "room_type_filter", "Room type",
-                    sorted(DF_FULL["room_type"].unique().tolist()), multiple=True,
-                ),
-                ui.input_selectize(
-                    "license_filter", "License status", ["licensed", "exempt", "missing"], multiple=True,
-                ),
-            ),
-            ui.output_ui("map_caption"),
-            output_widget("risk_map"),
-            ui.h4("Drill-down: highest-risk unreviewed listings"),
-            ui.output_data_frame("top_risk_table"),
         ),
     ),
     title="Amsterdam Airbnb: Commercial Host Risk",
@@ -224,28 +174,7 @@ def server(input, output, session):
             ui.value_box("Test Recall (catch rate)", f"{m['recall']:.3f}"),
         )
 
-    # ---------- Data Overview ----------
-    @render_widget
-    def price_hist():
-        p99 = DF_FULL["price_clean"].quantile(0.99)
-        fig = px.histogram(
-            DF_FULL[DF_FULL["price_clean"] <= p99], x="price_clean", nbins=40,
-            title="Price distribution (clipped at p99)", color_discrete_sequence=[CATEGORICAL[0]],
-        )
-        fig.update_layout(xaxis_title="Price per night (EUR)", yaxis_title="Listings")
-        return fig
-
-    @render_widget
-    def target_balance_bar():
-        counts = Y.value_counts().rename({0: "Single-listing", 1: "Multi-listing"})
-        fig = px.bar(
-            x=counts.index, y=counts.values, title="Target class balance",
-            color=counts.index, color_discrete_sequence=[CATEGORICAL[0], CATEGORICAL[5]],
-        )
-        fig.update_layout(showlegend=False, xaxis_title="", yaxis_title="Listings")
-        return fig
-
-    # ---------- Exploration of Correlation ----------
+    # ---------- 1. Explore the Data ----------
     @render_widget
     def correlation_scatter():
         xf, yf = input.x_feature(), input.y_feature()
@@ -269,7 +198,7 @@ def server(input, output, session):
         fig.update_layout(title=f"Density comparison: {feat}", xaxis_title=feat, yaxis_title="Density")
         return fig
 
-    # ---------- Training & Evaluation ----------
+    # ---------- 2. Train the Tree ----------
     @render.plot
     def tree_network():
         fig, ax = plt.subplots(figsize=(16, 7))
@@ -288,54 +217,20 @@ def server(input, output, session):
         return fig
 
     @render_widget
-    def roc_plot():
-        m = current_metrics()
-        fpr, tpr, _ = roc_curve(Y_TEST, proba_test())
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=fpr, y=tpr, mode="lines", name=f"Tree (AUC={m['auc']:.2f})",
-                                   line=dict(color=CATEGORICAL[0], width=3)))
-        fig.add_trace(go.Scatter(x=[0, 1], y=[0, 1], mode="lines", name="Chance",
-                                   line=dict(color=INK["muted"], dash="dash")))
-        fig.update_layout(title="ROC Curve", xaxis_title="False positive rate", yaxis_title="True positive rate")
-        return fig
-
-    @render_widget
-    def cumulative_response_plot():
-        proba = proba_test()
-        order = np.argsort(-proba)
-        y_sorted = Y_TEST.values[order]
-        cum_positives = np.cumsum(y_sorted) / y_sorted.sum()
-        pct_population = np.arange(1, len(y_sorted) + 1) / len(y_sorted)
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=pct_population, y=cum_positives, mode="lines", name="Model",
-                                   line=dict(color=CATEGORICAL[0], width=3)))
-        fig.add_trace(go.Scatter(x=[0, 1], y=[0, 1], mode="lines", name="Random",
-                                   line=dict(color=INK["muted"], dash="dash")))
-        fig.update_layout(title="Cumulative Response Curve", xaxis_title="% inspected", yaxis_title="% caught")
+    def feature_importance_plot():
+        importances = pd.Series(clf().feature_importances_, index=X.columns).sort_values(ascending=False).head(8)
+        fig = px.bar(
+            x=importances.values[::-1], y=importances.index[::-1], orientation="h",
+            color_discrete_sequence=[CATEGORICAL[0]], title="What the tree relies on most (top 8)",
+        )
+        fig.update_layout(xaxis_title="Importance", yaxis_title="")
         return fig
 
     @render.data_frame
     def tuning_log_table():
         return render.DataGrid(pd.DataFrame(tuning_log.get()))
 
-    @render_widget
-    def tuning_log_plot():
-        log_df = pd.DataFrame(tuning_log.get())
-        fig = go.Figure()
-        if len(log_df) > 1:
-            fig.add_trace(go.Scatter(
-                x=list(log_df.index), y=log_df["auc"], mode="lines+markers",
-                line=dict(color=CATEGORICAL[0], width=2),
-            ))
-        else:
-            fig.add_annotation(text="Adjust a slider to log a second round and see the trend.",
-                                showarrow=False, xref="paper", yref="paper", x=0.5, y=0.5)
-        fig.update_layout(title="AUC across tuning rounds this session",
-                            xaxis_title="Tuning round", yaxis_title="Test AUC",
-                            yaxis_range=[0, 1])
-        return fig
-
-    # ---------- Decision Threshold Control ----------
+    # ---------- 3. Set the Inspection Threshold ----------
     @render_widget
     def threshold_density_plot():
         proba = proba_test()
@@ -393,79 +288,10 @@ def server(input, output, session):
         fig = px.scatter(
             x=TEST_PCA[:, 0], y=TEST_PCA[:, 1], color=labels,
             color_discrete_map={"Candidate for review": CATEGORICAL[5], "Filtered out as low-risk": INK["muted"]},
-            title="2D PCA view with threshold-based review state (test set)",
+            title="2D view of listings, colored by threshold decision (test set)",
             labels={"x": "PC1", "y": "PC2", "color": "Threshold state"}, opacity=0.6,
         )
         return fig
-
-    # ---------- Interpretation ----------
-    @render_widget
-    def feature_importance_plot():
-        importances = pd.Series(clf().feature_importances_, index=X.columns).sort_values(ascending=False).head(12)
-        fig = px.bar(
-            x=importances.values[::-1], y=importances.index[::-1], orientation="h",
-            color_discrete_sequence=[CATEGORICAL[0]], title="Gini importance (top 12)",
-        )
-        fig.update_layout(xaxis_title="Importance", yaxis_title="")
-        return fig
-
-    @render.plot
-    def shap_summary_plot():
-        explainer = shap.TreeExplainer(clf())
-        shap_values = explainer.shap_values(X_TEST)
-        sv = shap_values[1] if isinstance(shap_values, list) else shap_values[:, :, 1]
-        shap.summary_plot(sv, X_TEST, show=False, plot_size=(9, 6))
-        return plt.gcf()
-
-    @render.plot
-    def shap_dependence_plot():
-        explainer = shap.TreeExplainer(clf())
-        shap_values = explainer.shap_values(X_TEST)
-        sv = shap_values[1] if isinstance(shap_values, list) else shap_values[:, :, 1]
-        fig, ax = plt.subplots(figsize=(7, 4.5))
-        shap.dependence_plot(input.shap_feature(), sv, X_TEST, ax=ax, show=False, interaction_index=None)
-        return fig
-
-    # ---------- Risk Map & Drill-down ----------
-    @reactive.calc
-    def filtered_view():
-        all_proba = clf().predict_proba(X)[:, 1]
-        view = DF_FULL.copy()
-        view["predicted_risk"] = all_proba
-        if input.neighbourhood_filter():
-            view = view[view["neighbourhood_cleansed"].isin(input.neighbourhood_filter())]
-        if input.room_type_filter():
-            view = view[view["room_type"].isin(input.room_type_filter())]
-        if input.license_filter():
-            license_status = np.select(
-                [view["license"].isna(), view["license"].astype(str).str.strip().eq("Exempt")],
-                ["missing", "exempt"], default="licensed",
-            )
-            view = view[pd.Series(license_status, index=view.index).isin(input.license_filter())]
-        return view
-
-    @render.ui
-    def map_caption():
-        return ui.p(f"{len(filtered_view()):,} listings match current filters", class_="text-muted")
-
-    @render_widget
-    def risk_map():
-        view = filtered_view()
-        fig = px.scatter_map(
-            view, lat="latitude", lon="longitude", color="predicted_risk",
-            color_continuous_scale=PLOTLY_SEQUENTIAL, range_color=(0, 1),
-            hover_data=["name", "neighbourhood_cleansed", "room_type", "price_clean"],
-            zoom=10.5, height=550, title="Predicted commercial-host risk",
-        )
-        fig.update_layout(map_style="open-street-map", margin=dict(l=0, r=0, t=40, b=0))
-        return fig
-
-    @render.data_frame
-    def top_risk_table():
-        top_risk = filtered_view().sort_values("predicted_risk", ascending=False).head(25)[
-            ["name", "neighbourhood_cleansed", "room_type", "price_clean", "license", "predicted_risk"]
-        ]
-        return render.DataGrid(top_risk)
 
 
 app = App(app_ui, server)
