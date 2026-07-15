@@ -37,8 +37,19 @@ NUMERIC_FEATURES = [
     "availability_365", "number_of_reviews", "reviews_per_month", "review_scores_rating",
 ]
 
+# Only the columns app.py/features.py actually touch -- keeps load time and the
+# shinylive-exported bundle size down (the raw file carries many unused text/
+# URL columns, e.g. descriptions and photos, that aren't part of this app).
+NEEDED_RAW_COLUMNS = [
+    "accommodates", "amenities", "availability_30", "availability_365",
+    "bathrooms", "bathrooms_text", "bedrooms", "beds", "host_is_superhost",
+    "host_listings_count", "license", "maximum_nights", "minimum_nights",
+    "neighbourhood_cleansed", "number_of_reviews", "price", "property_type",
+    "review_scores_rating", "reviews_per_month", "room_type",
+]
+
 # ---------------- Static, computed once at process start ----------------
-_df = load_raw_with_target(RAW)
+_df = load_raw_with_target(RAW, usecols=NEEDED_RAW_COLUMNS)
 X, DF_FULL, _num_feats, _cat_feats = build_feature_frame(_df)
 Y = DF_FULL["is_commercial_host"]
 X_TRAIN, X_TEST, Y_TRAIN, Y_TEST = split(X, Y)

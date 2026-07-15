@@ -106,7 +106,7 @@ def build_feature_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, l
     return X, df, numeric_features, categorical_features
 
 
-def load_raw_with_target(raw_csv_path) -> pd.DataFrame:
-    df = pd.read_csv(raw_csv_path, low_memory=False)
+def load_raw_with_target(raw_csv_path, usecols=None) -> pd.DataFrame:
+    df = pd.read_csv(raw_csv_path, low_memory=False, usecols=usecols)
     df["is_commercial_host"] = (df["host_listings_count"] > 1).astype(int)
     return df
