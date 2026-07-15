@@ -21,3 +21,4 @@ reports/*.aux
 reports/*.log
 reports/*.out
 reports/*.toc
+.DS_Store
