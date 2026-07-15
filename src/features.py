@@ -24,6 +24,18 @@ LEAKY_COLUMNS = [
 
 TOP_PROPERTY_TYPES_N = 8
 
+# Raw columns the live app (app.py) actually touches -- used both to read a
+# smaller in-memory frame and to ship a physically smaller CSV to the app
+# (see src/download_data.py), since the full release carries many unused
+# text/URL columns (descriptions, photos, host bios) the app never reads.
+APP_COLUMNS = [
+    "accommodates", "amenities", "availability_30", "availability_365",
+    "bathrooms", "bathrooms_text", "bedrooms", "beds", "host_is_superhost",
+    "host_listings_count", "license", "maximum_nights", "minimum_nights",
+    "neighbourhood_cleansed", "number_of_reviews", "price", "property_type",
+    "review_scores_rating", "reviews_per_month", "room_type",
+]
+
 
 def _parse_price(series: pd.Series) -> pd.Series:
     return series.astype(str).str.replace(r"[$,]", "", regex=True).astype(float)

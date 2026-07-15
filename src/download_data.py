@@ -5,8 +5,14 @@ Source: https://insideairbnb.com/get-the-data/ (Amsterdam, 2026-06-15 release, C
 
 import gzip
 import shutil
+import sys
 import urllib.request
 from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from features import APP_COLUMNS  # noqa: E402
 
 RELEASE_DATE = "2026-06-15"
 BASE_URL = f"https://data.insideairbnb.com/the-netherlands/north-holland/amsterdam/{RELEASE_DATE}"
@@ -30,6 +36,10 @@ def download() -> None:
     with gzip.open(gz_path, "rb") as f_in, open(csv_path, "wb") as f_out:
         shutil.copyfileobj(f_in, f_out)
     print(f"Extracted {csv_path}")
+
+    app_csv_path = RAW_DIR / "listings_app.csv"
+    pd.read_csv(csv_path, usecols=APP_COLUMNS, low_memory=False).to_csv(app_csv_path, index=False)
+    print(f"Wrote trimmed {app_csv_path} ({app_csv_path.stat().st_size / 1e6:.1f} MB) for app.py/shinylive")
 
 
 if __name__ == "__main__":
