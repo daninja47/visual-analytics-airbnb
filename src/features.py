@@ -79,7 +79,7 @@ def build_feature_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, l
     )
 
     df["host_is_superhost"] = df["host_is_superhost"].map({"t": 1, "f": 0}).fillna(0).astype(int)
-    df["instant_bookable"] = df["instant_bookable"].map({"t": 1, "f": 0}).fillna(0).astype(int)
+    # instant_bookable is entirely unpopulated in this Inside Airbnb release -- dropped, not engineered.
 
     df["property_type_bucketed"] = _bucket_property_type(df["property_type"])
 
@@ -88,10 +88,14 @@ def build_feature_frame(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, l
         "bedrooms", "beds", "amenity_count", "minimum_nights", "maximum_nights",
         "availability_30", "availability_365", "number_of_reviews",
         "reviews_per_month", "review_scores_rating", "has_reviews",
-        "has_shared_bath", "host_is_superhost", "instant_bookable",
+        "has_shared_bath", "host_is_superhost",
     ]
     for col in ["bedrooms", "beds", "minimum_nights", "maximum_nights"]:
         df[col] = df[col].fillna(df[col].median())
+    # maximum_nights carries a small number of int32-max sentinel values ("no limit"
+    # placeholders) that would dwarf every other feature's scale, even after
+    # standardization -- clip at Airbnb's own default cap of 1125 nights.
+    df["maximum_nights"] = df["maximum_nights"].clip(upper=1125)
 
     categorical_features = ["room_type", "property_type_bucketed", "neighbourhood_cleansed", "license_status"]
 
